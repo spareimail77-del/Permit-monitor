@@ -5,8 +5,6 @@ import { createPortal } from "react-dom";
 import Link from "next/link";
 import { isNA } from "../../lib/permitRules";
 import { closeWithFixes } from "../../lib/closeWithFixes";
-import { editImageFile } from "../../lib/editImage";
-import { fileProblem, formatBytes } from "../../lib/fileRules";
 import "./permits.css";
 
 // "Check before closing": shown when a permit about to be closed still has empty details
@@ -18,7 +16,8 @@ import "./permits.css";
 //   total          how many permits are being closed (more than items when some are fine)
 //   fix            ONE permit only: { options: { holder: [...], issuer: [...] } | null }
 //                  turns on fixing right here: pick the names, type the area authority,
-//                  choose the certificate copies, then "Save & close" (lib/closeWithFixes.js)
+//                  then "Save & close" (lib/closeWithFixes.js). Certificates are only LISTED
+//                  here (no upload); copies are added in the full edit form
 //   onClosed       called after "Save & close" has closed the permit
 //   editHref       link to the full edit form (a button, or a small link when fix is on)
 //   onEdit         ...or a function instead (the edit form uses it to jump to the field)
@@ -29,8 +28,6 @@ import "./permits.css";
 //
 // Several permits: each one lists what it lacks and has its own Edit link (new tab,
 // so the chosen permits stay chosen). Fixing inline is for one permit at a time.
-
-const FILE_ACCEPT = ".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png";
 
 const Warn = () => (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -94,9 +91,6 @@ export default function CloseCheckDialog({
   const [mounted, setMounted] = useState(false);
   const safeRef = useRef(null);
   const [values, setValues] = useState({ holder: "", issuer: "", areaAuthority: "" });
-  const [files, setFiles] = useState({}); // certificate name -> File
-  const [fileErr, setFileErr] = useState({});
-  const [doneCerts, setDoneCerts] = useState(() => new Set()); // copies already added
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   useEffect(() => setMounted(true), []);
@@ -129,7 +123,12 @@ export default function CloseCheckDialog({
   if (single) {
     title = hasFields && hasCerts ? `Check permit ${first.reference} before closing` : hasCerts ? `Permit ${first.reference}: certificate copy missing` : `Permit ${first.reference} has empty details`;
     if (fixing) {
-      intro = "Fill in what you can below and press Save & close, or close the permit as it is.";
+      intro =
+        (first.missing || []).length > 0
+          ? hasCerts
+            ? "Fill in the empty details below and press Save & close, or close the permit as it is. Certificate copies can be added in the full edit form."
+            : "Fill in what you can below and press Save & close, or close the permit as it is."
+          : "A certificate copy has not been attached yet. Add it in the full edit form, or close the permit as it is.";
     } else {
       intro =
         hasFields && hasCerts
@@ -144,23 +143,12 @@ export default function CloseCheckDialog({
   }
 
   // ---- fixing right here (one permit) -----------------------------------------------
-  const certsLeft = (first.certs || []).filter((c) => !doneCerts.has(c.name));
-  const hasInput = Object.values(values).some((v) => String(v).trim() !== "") || Object.values(files).some(Boolean);
-  const canSave = hasInput || doneCerts.size > 0;
+  const hasFixable = (first.missing || []).length > 0;
+  const hasInput = Object.values(values).some((v) => String(v).trim() !== "");
+  const canSave = hasInput;
 
   function setValue(key, v) {
     setValues((x) => ({ ...x, [key]: v }));
-    setError("");
-  }
-
-  async function pickFile(name, picked) {
-    if (!picked) return;
-    setFileErr((e) => ({ ...e, [name]: undefined }));
-    const file = await editImageFile(picked); // photos open the crop / compress editor
-    if (!file) return;
-    const problem = fileProblem(file);
-    if (problem) return setFileErr((e) => ({ ...e, [name]: problem }));
-    setFiles((f) => ({ ...f, [name]: file }));
     setError("");
   }
 
@@ -168,16 +156,7 @@ export default function CloseCheckDialog({
     if (locked || !canSave) return;
     setSaving(true);
     setError("");
-    const res = await closeWithFixes(first.id, { values, files });
-    if (res.done && res.done.length > 0) {
-      // These copies are on the permit now: do not send them again on a retry.
-      setDoneCerts((prev) => new Set([...prev, ...res.done]));
-      setFiles((f) => {
-        const next = { ...f };
-        for (const name of res.done) delete next[name];
-        return next;
-      });
-    }
+    const res = await closeWithFixes(first.id, { values });
     setSaving(false);
     if (res.ok) onClosed?.();
     else setError(res.error || "That did not work.");
@@ -231,43 +210,12 @@ export default function CloseCheckDialog({
               </div>
             ))}
 
-            {certsLeft.length > 0 && <p className="cc-label">Certificate copy not attached</p>}
-            {certsLeft.map((c) => {
-              const file = files[c.name];
-              return (
-                <div key={c.name} className="cc-cert">
-                  <span className="cc-cert__name">{certText(c)}</span>
-                  {file ? (
-                    <span className="cc-file">
-                      <span className="cc-file__n" title={file.name}>
-                        {file.name}
-                      </span>
-                      <span className="cc-file__s">{formatBytes(file.size)}</span>
-                      <button type="button" className="pform-link" disabled={locked} onClick={() => setFiles((f) => ({ ...f, [c.name]: undefined }))}>
-                        Remove
-                      </button>
-                    </span>
-                  ) : (
-                    <label className={`btn btn-sm cc-pick${locked ? " is-disabled" : ""}`}>
-                      <input
-                        type="file"
-                        accept={FILE_ACCEPT}
-                        className="sr-only"
-                        disabled={locked}
-                        onChange={(e) => {
-                          const f = e.target.files?.[0] || null;
-                          e.target.value = "";
-                          pickFile(c.name, f);
-                        }}
-                      />
-                      Choose file
-                    </label>
-                  )}
-                  {fileErr[c.name] && <p className="pform-error cc-cert__err">{fileErr[c.name]}</p>}
-                </div>
-              );
-            })}
-            {doneCerts.size > 0 && <p className="cc-ok">Added: {[...doneCerts].join(", ")}</p>}
+            {(first.certs || []).length > 0 && <p className="cc-label">Certificate copy not attached</p>}
+            {(first.certs || []).map((c) => (
+              <div key={c.name} className="cc-cert">
+                <span className="cc-cert__name">{certText(c)}</span>
+              </div>
+            ))}
 
             {error && (
               <p className="pform-error cc-error" role="alert">
@@ -317,7 +265,7 @@ export default function CloseCheckDialog({
               Close as missing
             </button>
           )}
-          {fixing && (
+          {fixing && hasFixable && (
             <button type="button" className="btn btn-primary" disabled={locked || !canSave} onClick={saveAndClose}>
               {saving ? "Saving…" : "Save & close"}
             </button>
