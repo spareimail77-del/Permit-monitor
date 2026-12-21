@@ -1,10 +1,12 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import PageHeader from "./PageHeader";
 import ConfirmDialog from "./ConfirmDialog";
+import ChipPicker from "./ChipPicker";
+import { locKey } from "../../lib/locationMatch";
 import "./forms.css";
 
 // Defined outside FormRegister on purpose: a component defined inside another is rebuilt on
@@ -17,20 +19,24 @@ function Field({ id, label, required, hint, error, wide, children }) {
         {required && <span className="pform-req"> *</span>}
       </label>
       {children}
-      {hint && !error && <p className="pform-hint">{hint}</p>}
+      {hint && !error && <div className="pform-hint">{hint}</div>}
       {error && <p className="pform-error">{error}</p>}
     </div>
   );
 }
 
+const natural = (a, b) => String(a).localeCompare(String(b), "en", { numeric: true, sensitivity: "base" });
 const emptyValues = (form) => Object.fromEntries(form.fields.map((f) => [f.key, f.type === "choice" ? f.options[0] : ""]));
+const JOB_KEY = "forms-last-job";
 
-// A register: list, search, project filter, add / edit form, delete and restore.
-// All checks are repeated on the server; this only gives quick messages.
+// A register: list, search, filter, add / edit form, delete and restore. Values typed once come
+// back as tiles (type, capacity, places, tags) because they are read from the records already
+// saved. All checks are repeated on the server; this only gives quick messages.
 export default function FormRegister({ form, rows, deleted, lists, projects, canManage, canExport, canLists, isRoot, today }) {
   const router = useRouter();
   const [query, setQuery] = useState("");
   const [projectFilter, setProjectFilter] = useState("");
+  const [groupFilter, setGroupFilter] = useState(""); // the main location, when the form has groupBy
   const [mode, setMode] = useState(null); // null | { id: number | null }
   const [values, setValues] = useState(() => emptyValues(form));
   const [project, setProject] = useState("");
@@ -39,36 +45,104 @@ export default function FormRegister({ form, rows, deleted, lists, projects, can
   const [toast, setToast] = useState(null); // { text, error }
   const [confirm, setConfirm] = useState(null); // the row to delete
   const [exportDate, setExportDate] = useState(today);
+  const [job, setJob] = useState("");
+  const [added, setAdded] = useState(0); // saved in a row with "Save & add next"
+  const topRef = useRef(null);
 
+  const groupBy = form.groupBy;
+  const gfield = groupBy ? form.fields.find((f) => f.key === groupBy) : null;
+
+  useEffect(() => {
+    try {
+      setJob(localStorage.getItem(JOB_KEY) || "");
+    } catch {
+      /* no storage: the job number is just typed */
+    }
+  }, []);
+  const chooseJob = (v) => {
+    setJob(v);
+    try {
+      localStorage.setItem(JOB_KEY, v);
+    } catch {
+      /* ignore */
+    }
+  };
+
+  // ---- what the tiles offer ------------------------------------------------------------
+  const counts = useMemo(() => {
+    const m = new Map();
+    if (groupBy) for (const r of rows) m.set(r.data?.[groupBy], (m.get(r.data?.[groupBy]) || 0) + (r.data?.[groupBy] ? 1 : 0));
+    return m;
+  }, [rows, groupBy]);
+  const groups = useMemo(() => [...counts.keys()].filter(Boolean).sort(natural), [counts]);
+  // The Location list: places that already have records first, then the rest.
+  const groupOptions = useMemo(
+    () => (gfield ? [...(lists[gfield.list] || [])].sort((a, b) => (counts.get(b) || 0) - (counts.get(a) || 0) || natural(a, b)) : []),
+    [gfield, lists, counts]
+  );
+
+  // The values already used for a "pick" field, most used first. scope "location" = only those of
+  // the chosen main location.
+  function pickOptions(f) {
+    const tally = new Map();
+    for (const r of rows) {
+      if (f.scope === "location" && locKey(r.data?.[groupBy]) !== locKey(values[groupBy])) continue;
+      const v = String(r.data?.[f.key] || "").trim();
+      if (v) tally.set(v, (tally.get(v) || 0) + 1);
+    }
+    return [...tally.entries()].sort((a, b) => b[1] - a[1] || natural(a[0], b[0])).map(([v]) => v);
+  }
+  const takenTags = (f) =>
+    rows
+      .filter((r) => r.id !== mode?.id && (!groupBy || locKey(r.data?.[groupBy]) === locKey(values[groupBy])))
+      .map((r) => ({ id: r.id, text: r.data?.[f.key], row: r }))
+      .filter((x) => x.text);
+
+  // ---- list ---------------------------------------------------------------------------
   const shown = useMemo(() => {
     const q = query.trim().toUpperCase();
     return rows.filter((r) => {
       if (form.hasProject && projectFilter && r.project_name.toUpperCase() !== projectFilter.toUpperCase()) return false;
+      if (groupBy && groupFilter && locKey(r.data?.[groupBy]) !== locKey(groupFilter)) return false;
       if (!q) return true;
       return [r.project_name, ...Object.values(r.data || {})].some((v) => String(v).toUpperCase().includes(q));
     });
-  }, [rows, query, projectFilter, form.hasProject]);
+  }, [rows, query, projectFilter, groupFilter, form.hasProject, groupBy]);
 
   const noProjects = form.hasProject && projects.length === 0;
 
-  function openAdd() {
-    setValues(emptyValues(form));
-    setProject(projectFilter || (projects.length === 1 ? projects[0].name : ""));
+  function openAdd(keepFrom = null) {
+    const base = emptyValues(form);
+    if (keepFrom) {
+      for (const f of form.fields) if (f.keep) base[f.key] = keepFrom[f.key];
+    } else if (groupBy && groupFilter) {
+      base[groupBy] = groupFilter;
+    }
+    setValues(base);
+    setProject(form.hasProject ? projectFilter || (projects.length === 1 ? projects[0].name : "") : "");
     setErrors({});
     setMode({ id: null });
+    if (!keepFrom) setAdded(0);
   }
   function openEdit(row) {
     setValues({ ...emptyValues(form), ...row.data });
     setProject(row.project_name);
     setErrors({});
     setMode({ id: row.id });
+    topRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   }
   const closeForm = () => {
     setMode(null);
     setErrors({});
+    setAdded(0);
   };
   const setValue = (key, v) => {
-    setValues((x) => ({ ...x, [key]: v }));
+    setValues((x) => {
+      const next = { ...x, [key]: v };
+      // A new main location: the remembered "where exactly" belongs to the old one.
+      if (key === groupBy) for (const f of form.fields) if (f.scope === "location") next[f.key] = "";
+      return next;
+    });
     setErrors((e) => ({ ...e, [key]: undefined }));
   };
 
@@ -82,9 +156,30 @@ export default function FormRegister({ form, rows, deleted, lists, projects, can
     }
   }
 
-  async function save(e) {
-    e.preventDefault();
+  // Adds a place to the Location list (Root only, same as in the permit form).
+  async function addLocation(value) {
+    const r = await call("/api/lists", "POST", { list: "location", value });
+    if (!r.ok) throw new Error(r.error);
+    router.refresh();
+    return r.data?.value || value;
+  }
+
+  async function save(again) {
     if (busy) return;
+    // Quick checks the server repeats.
+    const quick = {};
+    for (const f of form.fields) if (f.required && !String(values[f.key] ?? "").trim()) quick[f.key] = `${f.label} is required.`;
+    for (const f of form.fields) {
+      if (f.showTaken && values[f.key] && takenTags(f).some((t) => String(t.text).trim().toUpperCase() === String(values[f.key]).trim().toUpperCase())) {
+        quick[f.key] = groupBy ? `This tag is already registered in ${values[groupBy]}. Tap it below to edit it.` : "This one already exists.";
+      }
+    }
+    if (form.hasProject && !project) quick.project = "Choose a project.";
+    if (Object.keys(quick).length) {
+      setErrors(quick);
+      setToast({ text: Object.values(quick)[0], error: true });
+      return;
+    }
     setBusy(true);
     setToast(null);
     const body = { ...values, project };
@@ -96,8 +191,16 @@ export default function FormRegister({ form, rows, deleted, lists, projects, can
       setToast({ text: r.error, error: true });
       return;
     }
-    setMode(null);
-    setToast({ text: r.data?.warning || (editing ? "Saved." : `${form.singular[0].toUpperCase()}${form.singular.slice(1)} added.`), error: Boolean(r.data?.warning) });
+    const noun = `${form.singular[0].toUpperCase()}${form.singular.slice(1)}`;
+    if (again && !editing) {
+      setAdded((n) => n + 1);
+      setToast({ text: `${noun} added. The next one keeps ${form.fields.filter((f) => f.keep).map((f) => f.label.toLowerCase()).join(", ")}.` });
+      openAdd(values);
+    } else {
+      setMode(null);
+      setAdded(0);
+      setToast({ text: r.data?.warning || (editing ? "Saved." : `${noun} added.`), error: Boolean(r.data?.warning) });
+    }
     router.refresh();
   }
 
@@ -127,19 +230,100 @@ export default function FormRegister({ form, rows, deleted, lists, projects, can
     if (f?.badges && v) return <span className={`badge ${f.badges[v] || ""}`}>{v}</span>;
     return v || <span className="fm-dash">-</span>;
   };
+  const summary = (r) => form.columns.slice(0, 2).map((c) => r.data?.[c]).filter(Boolean).join(" · ");
 
-  const exportHref = `/api/forms/${form.slug}/export?project=${encodeURIComponent(projectFilter)}&date=${encodeURIComponent(exportDate)}`;
+  const jobOptions = useMemo(() => [...new Set(projects.map((p) => p.jobNo).filter(Boolean))], [projects]);
+  const exportHref = groupBy
+    ? `/api/forms/${form.slug}/export?location=${encodeURIComponent(groupFilter)}&job=${encodeURIComponent(job)}&date=${encodeURIComponent(exportDate)}`
+    : `/api/forms/${form.slug}/export?project=${encodeURIComponent(projectFilter)}&date=${encodeURIComponent(exportDate)}`;
+  const exportReady = groupBy ? Boolean(groupFilter) : Boolean(projectFilter);
   const showProjectColumn = form.hasProject && !projectFilter;
+  const showGroupColumn = groupBy && !groupFilter;
+  const columns = showGroupColumn ? [groupBy, ...form.columns] : form.columns;
+
+  function renderField(f) {
+    const id = `fm-${f.key}`;
+    const v = values[f.key] ?? "";
+    const err = errors[f.key];
+    if (f.type === "location" || f.type === "list") {
+      return (
+        <Field key={f.key} id={id} label={f.label} required={f.required} error={err} wide>
+          <ChipPicker
+            id={id}
+            value={v}
+            onChange={(x) => setValue(f.key, x)}
+            options={groupOptions}
+            invalid={Boolean(err)}
+            placeholder={`Type a ${f.label.toLowerCase()}, e.g. MPS`}
+            allowNew={isRoot}
+            onAddNew={isRoot ? addLocation : undefined}
+            emptyHint={isRoot ? "The Location list is empty. Type the first location, then tap “Add”." : "No locations have been set up yet. Ask Root to add them."}
+          />
+          {!isRoot && <p className="pform-hint">Missing a location? Ask Root to add it.</p>}
+        </Field>
+      );
+    }
+    if (f.type === "pick") {
+      const needsGroup = f.scope === "location" && groupBy && !values[groupBy];
+      return (
+        <Field key={f.key} id={id} label={f.label} required={f.required} error={err} wide>
+          {needsGroup ? (
+            <p className="pform-hint">Choose the {label(groupBy).toLowerCase()} first.</p>
+          ) : (
+            <ChipPicker id={id} value={v} onChange={(x) => setValue(f.key, x)} options={pickOptions(f)} allowNew invalid={Boolean(err)} placeholder={`Type ${f.label.toLowerCase()} or tap a tile`} />
+          )}
+        </Field>
+      );
+    }
+    if (f.type === "choice") {
+      return (
+        <Field key={f.key} id={id} label={f.label} required={f.required} error={err}>
+          <div className="fm-tiles-row" role="radiogroup" aria-label={f.label}>
+            {f.options.map((o) => (
+              <button key={o} type="button" role="radio" aria-checked={v === o} className={`fm-tile-btn${v === o ? " is-on" : ""} fm-tile-btn--${f.tones?.[o] || "plain"}`} onClick={() => setValue(f.key, o)}>
+                {o}
+              </button>
+            ))}
+          </div>
+        </Field>
+      );
+    }
+    const taken = f.showTaken ? takenTags(f) : [];
+    return (
+      <Field
+        key={f.key}
+        id={id}
+        label={f.label}
+        required={f.required}
+        error={err}
+        hint={
+          taken.length > 0 ? (
+            <div className="fm-taken">
+              <span>{groupBy && values[groupBy] ? `Already in ${values[groupBy]}:` : "Already saved:"}</span>
+              {taken.slice(0, 40).map((t) => (
+                <button key={t.id} type="button" className="lp-chip" onClick={() => openEdit(t.row)} title="Open this one to edit it">
+                  {t.text}
+                </button>
+              ))}
+            </div>
+          ) : null
+        }
+      >
+        <input id={id} className="pform-input" type="text" value={v} maxLength={f.max || 120} onChange={(e) => setValue(f.key, e.target.value)} autoComplete="off" />
+      </Field>
+    );
+  }
 
   return (
     <>
+      <div ref={topRef} />
       <PageHeader
         title={form.title}
         crumbs={[{ label: "Dashboard", href: "/" }, { label: "Forms", href: "/forms" }, { label: form.title }]}
         sub={`${form.blurb} ${form.ref !== "Register" ? `Form ${form.ref}.` : ""}`.trim()}
         actions={
           canManage && !mode ? (
-            <button type="button" className="btn btn-primary" onClick={openAdd} disabled={noProjects}>
+            <button type="button" className="btn btn-primary" onClick={() => openAdd()} disabled={noProjects}>
               + Add {form.singular}
             </button>
           ) : null
@@ -159,7 +343,14 @@ export default function FormRegister({ form, rows, deleted, lists, projects, can
       )}
 
       {mode && (
-        <form className="pform fm-form" onSubmit={save} noValidate>
+        <form
+          className="pform fm-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            save(false);
+          }}
+          noValidate
+        >
           <div className="pform-card fm-card">
             <h2 className="pform-title">{mode.id != null ? `Edit ${form.singular}` : `Add ${form.singular}`}</h2>
             <div className="pform-grid">
@@ -176,58 +367,43 @@ export default function FormRegister({ form, rows, deleted, lists, projects, can
                   </select>
                 </Field>
               )}
-              {form.fields.map((f) => {
-                const id = `fm-${f.key}`;
-                const v = values[f.key] ?? "";
-                if (f.type === "list") {
-                  const items = lists[f.list] || [];
-                  const old = v && !items.some((x) => x.toUpperCase() === String(v).toUpperCase());
-                  const empty = items.length === 0 && !v;
-                  const who = f.list === "location" ? "Ask Root to add locations on the Dropdown lists page." : canLists ? "Add values on the Dropdown lists page." : "Ask Root or HSE to add values on the Dropdown lists page.";
-                  return (
-                    <Field key={f.key} id={id} label={f.label} required={f.required} error={errors[f.key]} hint={empty ? <>This list is empty. {canLists && f.list !== "location" ? <Link href="/lists">Add values</Link> : who}</> : null}>
-                      <select id={id} className="pform-input" value={v} onChange={(e) => setValue(f.key, e.target.value)}>
-                        <option value="">Select…</option>
-                        {old && <option value={v}>{v} (saved before)</option>}
-                        {items.map((x) => (
-                          <option key={x} value={x}>
-                            {x}
-                          </option>
-                        ))}
-                      </select>
-                    </Field>
-                  );
-                }
-                if (f.type === "choice") {
-                  return (
-                    <Field key={f.key} id={id} label={f.label} required={f.required} error={errors[f.key]}>
-                      <select id={id} className="pform-input" value={v} onChange={(e) => setValue(f.key, e.target.value)}>
-                        {f.options.map((o) => (
-                          <option key={o} value={o}>
-                            {o}
-                          </option>
-                        ))}
-                      </select>
-                    </Field>
-                  );
-                }
-                return (
-                  <Field key={f.key} id={id} label={f.label} required={f.required} error={errors[f.key]}>
-                    <input id={id} className="pform-input" type="text" value={v} maxLength={f.max || 120} onChange={(e) => setValue(f.key, e.target.value)} autoComplete="off" />
-                  </Field>
-                );
-              })}
+              {form.fields.map(renderField)}
             </div>
             <div className="pform-actions fm-actions">
-              <button type="submit" className="btn btn-primary" disabled={busy}>
-                {busy ? "Saving…" : "Save"}
-              </button>
+              {mode.id == null ? (
+                <>
+                  <button type="button" className="btn btn-primary" disabled={busy} onClick={() => save(true)}>
+                    {busy ? "Saving…" : "Save & add next"}
+                  </button>
+                  <button type="submit" className="btn" disabled={busy}>
+                    Save & close
+                  </button>
+                </>
+              ) : (
+                <button type="submit" className="btn btn-primary" disabled={busy}>
+                  {busy ? "Saving…" : "Save"}
+                </button>
+              )}
               <button type="button" className="btn" onClick={closeForm} disabled={busy}>
                 Cancel
               </button>
+              {added > 0 && <span className="pform-hint fm-added">{added} added this time{groupBy && values[groupBy] ? ` (last in ${values[groupBy]})` : ""}.</span>}
             </div>
           </div>
         </form>
+      )}
+
+      {groupBy && groups.length > 0 && (
+        <div className="fm-filterchips" role="group" aria-label={`Show one ${label(groupBy).toLowerCase()}`}>
+          <button type="button" className={`fm-chip${!groupFilter ? " is-on" : ""}`} aria-pressed={!groupFilter} onClick={() => setGroupFilter("")}>
+            All <span className="fm-chip__n">{rows.length}</span>
+          </button>
+          {groups.map((g) => (
+            <button key={g} type="button" className={`fm-chip${locKey(groupFilter) === locKey(g) ? " is-on" : ""}`} aria-pressed={locKey(groupFilter) === locKey(g)} onClick={() => setGroupFilter(g)}>
+              {g} <span className="fm-chip__n">{counts.get(g)}</span>
+            </button>
+          ))}
+        </div>
       )}
 
       <div className="fm-toolbar">
@@ -248,25 +424,33 @@ export default function FormRegister({ form, rows, deleted, lists, projects, can
             </select>
           </div>
         )}
-        {form.exportable && canExport && (
-          <div className="fm-export">
-            <div className="pform-field">
-              <label htmlFor="fm-date">Form date</label>
-              <input id="fm-date" className="pform-input" type="date" value={exportDate} onChange={(e) => setExportDate(e.target.value)} />
-            </div>
-            {projectFilter ? (
-              <a className="btn" href={exportHref} title="Downloads the list of this project in the official Word form">
-                Export to Word
-              </a>
-            ) : (
-              <button type="button" className="btn" disabled title="Choose a project first">
-                Export to Word
-              </button>
-            )}
-          </div>
-        )}
       </div>
-      {form.exportable && canExport && !projectFilter && <p className="pform-hint fm-hint">Choose a project to export its list.</p>}
+
+      {form.exportable && canExport && (
+        <div className="fm-exportbar card">
+          {exportReady ? (
+            <>
+              <div className="pform-field fm-exportbar__job">
+                {groupBy && (
+                  <>
+                    <label htmlFor="fm-job">Job / contract number</label>
+                    <ChipPicker id="fm-job" value={job} onChange={chooseJob} options={jobOptions} allowNew placeholder="Type or tap the job number" idleCount={8} />
+                  </>
+                )}
+              </div>
+              <div className="pform-field fm-exportbar__date">
+                <label htmlFor="fm-date">Form date</label>
+                <input id="fm-date" className="pform-input" type="date" value={exportDate} onChange={(e) => setExportDate(e.target.value)} />
+              </div>
+              <a className="btn btn-primary fm-exportbar__btn" href={exportHref} title="Downloads the list in the official Word form">
+                Export {groupBy ? groupFilter : ""} to Word
+              </a>
+            </>
+          ) : (
+            <p className="pform-hint fm-exportbar__hint">{groupBy ? `Tap a ${label(groupBy).toLowerCase()} above to export its list to the Word form.` : "Choose a project to export its list."}</p>
+          )}
+        </div>
+      )}
 
       <div className="card table-wrap fm-tablecard">
         {shown.length === 0 ? (
@@ -279,14 +463,16 @@ export default function FormRegister({ form, rows, deleted, lists, projects, can
               <tr>
                 <th scope="col">S.No</th>
                 {showProjectColumn && <th scope="col">Project</th>}
-                {form.columns.map((c) => (
+                {columns.map((c) => (
                   <th key={c} scope="col">
                     {label(c)}
                   </th>
                 ))}
-                {canManage && <th scope="col" className="fm-col-actions">
-                  <span className="sr-only">Actions</span>
-                </th>}
+                {canManage && (
+                  <th scope="col" className="fm-col-actions">
+                    <span className="sr-only">Actions</span>
+                  </th>
+                )}
               </tr>
             </thead>
             <tbody>
@@ -294,7 +480,7 @@ export default function FormRegister({ form, rows, deleted, lists, projects, can
                 <tr key={r.id}>
                   <td>{i + 1}</td>
                   {showProjectColumn && <td>{r.project_name}</td>}
-                  {form.columns.map((c) => (
+                  {columns.map((c) => (
                     <td key={c}>{cell(r, c)}</td>
                   ))}
                   {canManage && (
@@ -321,8 +507,8 @@ export default function FormRegister({ form, rows, deleted, lists, projects, can
             {deleted.map((r) => (
               <li key={r.id}>
                 <span>
-                  {form.hasProject ? `${r.project_name}: ` : ""}
-                  {form.columns.slice(0, 2).map((c) => r.data?.[c]).filter(Boolean).join(" · ") || "(empty)"}
+                  {form.hasProject ? `${r.project_name}: ` : groupBy && r.data?.[groupBy] ? `${r.data[groupBy]}: ` : ""}
+                  {summary(r) || "(empty)"}
                 </span>
                 <button type="button" className="pform-link" onClick={() => restore(r)} disabled={busy}>
                   Restore
@@ -336,7 +522,7 @@ export default function FormRegister({ form, rows, deleted, lists, projects, can
       <ConfirmDialog
         open={Boolean(confirm)}
         title={`Delete this ${form.singular}?`}
-        body={confirm ? `${form.columns.slice(0, 2).map((c) => confirm.data?.[c]).filter(Boolean).join(" · ")}. It moves to the Deleted list at the bottom of this page, where Root or HSE can restore it.` : ""}
+        body={confirm ? `${confirm.data?.[groupBy] ? `${confirm.data[groupBy]}: ` : ""}${summary(confirm)}. It moves to the Deleted list at the bottom of this page, where Root or HSE can restore it.` : ""}
         confirmLabel="Delete"
         danger
         busy={busy}

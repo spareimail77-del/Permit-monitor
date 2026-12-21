@@ -105,12 +105,14 @@ export async function DELETE(request, { params }) {
   // A project that still has records cannot be deleted.
   if (form.key === "project") {
     const followers = Object.values(FORMS).filter((f) => f.followsProject).map((f) => f.key);
-    const { count, error: countError } = await supabase
-      .from("form_records")
-      .select("id", { count: "exact", head: true })
-      .in("form_key", followers)
-      .eq("project_name", record.data?.name || "")
-      .is("deleted_at", null);
+    const { count, error: countError } = followers.length
+      ? await supabase
+          .from("form_records")
+          .select("id", { count: "exact", head: true })
+          .in("form_key", followers)
+          .eq("project_name", record.data?.name || "")
+          .is("deleted_at", null)
+      : { count: 0, error: null };
     if (countError) return bad("Could not check the project. Please try again.", 500);
     if (count > 0) return bad(`This project still has ${count} record${count === 1 ? "" : "s"}. Delete or change those first.`, 409);
   }

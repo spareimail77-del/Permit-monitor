@@ -53,3 +53,29 @@
   .fm-hint { text-align: left; }
   .fm-toolbar__project { flex: 1 1 100%; }
 }
+
+/* ---- tiles in the add / edit form and the list filter --------------------------- */
+.fm-tiles-row { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.fm-tile-btn { min-height: 42px; padding: 0 var(--sp-5); border: 1px solid var(--rule-strong); border-radius: var(--radius-pill); background: var(--surface-2); color: var(--ink); font: inherit; font-size: var(--fs-base); font-weight: 700; cursor: pointer; transition: background var(--ease), border-color var(--ease), transform 80ms ease; }
+.fm-tile-btn:hover { border-color: var(--brand); }
+.fm-tile-btn:active { transform: scale(0.97); }
+.fm-tile-btn.is-on { background: var(--brand); border-color: var(--brand); color: var(--brand-ink); }
+.fm-tile-btn--good.is-on { background: var(--ok-bg); border-color: var(--ok-line); color: var(--ok-ink); }
+.fm-tile-btn--bad.is-on { background: var(--danger-bg); border-color: var(--danger-line); color: var(--danger-ink); }
+.fm-taken { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 2px; }
+.fm-taken > span { color: var(--ink-muted); font-size: var(--fs-xs); }
+.fm-added { align-self: center; margin-left: var(--sp-2); }
+.fm-filterchips { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-bottom: var(--sp-3); }
+.fm-chip { display: inline-flex; align-items: center; gap: 8px; min-height: 38px; padding: 0 var(--sp-4); border: 1px solid var(--rule-strong); border-radius: var(--radius-pill); background: var(--surface); color: var(--ink); font: inherit; font-size: var(--fs-sm); font-weight: 700; cursor: pointer; transition: background var(--ease), border-color var(--ease); }
+.fm-chip:hover { border-color: var(--brand); }
+.fm-chip.is-on { background: var(--brand); border-color: var(--brand); color: var(--brand-ink); }
+.fm-chip__n { padding: 1px 7px; border-radius: var(--radius-pill); background: rgba(0, 0, 0, 0.16); font-size: var(--fs-xs); }
+.fm-exportbar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--sp-3) var(--sp-4); margin-bottom: var(--sp-4); padding: var(--sp-4); border: 1px solid var(--rule); border-radius: 14px; background: var(--surface); }
+.fm-exportbar__job { flex: 1 1 280px; min-width: 220px; }
+.fm-exportbar__date { flex: 0 1 180px; }
+.fm-exportbar__btn { height: 42px; display: inline-flex; align-items: center; }
+.fm-exportbar__hint { margin: 0; }
+@media (max-width: 720px) {
+  .fm-exportbar__btn { width: 100%; justify-content: center; }
+  .fm-tile-btn { flex: 1 1 40%; }
+}

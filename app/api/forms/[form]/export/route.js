@@ -6,7 +6,6 @@ import { can } from "../../../../../lib/permissions";
 import { todayOman } from "../../../../../lib/omanDate";
 import { isValidISODate } from "../../../../../lib/permitRules";
 import { formBySlug } from "../../../../../lib/forms/registry";
-import { fetchProjects } from "../../../../../lib/forms/server";
 import { fillRegisterDoc } from "../../../../../lib/forms/docxFill";
 
 export const dynamic = "force-dynamic";
@@ -15,8 +14,10 @@ export const runtime = "nodejs";
 const DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 const bad = (error, status = 400) => Response.json({ error }, { status });
 
-// Word export of one project's list, in the official form (Root and HSE; middleware checks
-// /api/forms, this checks export_data again). ?project=NAME&date=YYYY-MM-DD
+// Word export of one location's list, in the official form (Root and HSE; middleware checks
+// /api/forms, this checks export_data again). ?location=NAME&job=JOB&date=YYYY-MM-DD
+// The form's "Name of the Project / Site" line prints the location; the job number is the
+// one chosen on the page.
 export async function GET(request, { params }) {
   const form = formBySlug(params.form);
   if (!form?.export) return bad("This form has no Word export.", 404);
@@ -25,8 +26,9 @@ export async function GET(request, { params }) {
   if (!can(viewer.role, "export_data")) return bad("Not authorized.", 403);
 
   const url = new URL(request.url);
-  const projectName = String(url.searchParams.get("project") || "").trim();
-  if (!projectName) return bad("Choose a project first.");
+  const locationName = String(url.searchParams.get("location") || "").trim();
+  if (!locationName) return bad("Choose a location first.");
+  const job = String(url.searchParams.get("job") || "").replace(/\s+/g, " ").trim().slice(0, 60);
   const dateParam = url.searchParams.get("date") || "";
   const date = isValidISODate(dateParam) ? dateParam : todayOman();
   const [y, m, d] = date.split("-");
@@ -34,7 +36,7 @@ export async function GET(request, { params }) {
   const supabase = getSupabase();
   const { data, error } = await supabase
     .from("form_records")
-    .select("id, project_name, project_job, data")
+    .select("id, data")
     .eq("form_key", form.key)
     .is("deleted_at", null)
     .order("id", { ascending: true })
@@ -43,18 +45,8 @@ export async function GET(request, { params }) {
     console.error("Form export: reading records failed:", error);
     return bad("The records could not be read.", 500);
   }
-  const mine = (data || []).filter((r) => r.project_name.toUpperCase() === projectName.toUpperCase());
-
-  // The job number: from the records, else from the project itself.
-  let name = mine[0]?.project_name || projectName;
-  let job = mine[0]?.project_job || "";
-  if (!mine.length) {
-    const { projects } = await fetchProjects(supabase);
-    const hit = projects.find((p) => p.name.toUpperCase() === projectName.toUpperCase());
-    if (!hit) return bad("Unknown project.", 404);
-    name = hit.name;
-    job = hit.jobNo;
-  }
+  const mine = (data || []).filter((r) => String(r.data?.location || "").toUpperCase() === locationName.toUpperCase());
+  const name = mine[0]?.data?.location || locationName.toUpperCase();
 
   let templateBuffer;
   try {
@@ -73,7 +65,7 @@ export async function GET(request, { params }) {
         TAG: r.data?.tag,
         TYPE: r.data?.type,
         CAPACITY: r.data?.capacity,
-        LOCATION: r.data?.location,
+        LOCATION: r.data?.place,
         CONDITION: r.data?.condition,
         REMARKS: r.data?.remarks,
       })),

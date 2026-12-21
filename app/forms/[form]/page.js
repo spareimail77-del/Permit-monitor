@@ -19,7 +19,7 @@ export default async function FormPage({ params }) {
   const [recordsResult, listsResult, projectsResult] = await Promise.all([
     supabase.from("form_records").select("id, project_name, project_job, data, deleted_at").eq("form_key", form.key).order("id", { ascending: true }).limit(5000),
     fetchFormLists(supabase, listKeysOf(form)),
-    form.hasProject ? fetchProjects(supabase) : Promise.resolve({ projects: [], error: null }),
+    form.hasProject || form.export ? fetchProjects(supabase) : Promise.resolve({ projects: [], error: null }),
   ]);
 
   const all = recordsResult.data || [];
