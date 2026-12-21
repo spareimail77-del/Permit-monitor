@@ -3,30 +3,45 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { FORMS, FORM_GROUPS } from "../../lib/forms/registry";
+import "./forms.css";
 
-// The main navigation in the top bar. On a phone the links fold into a menu button.
-export default function TopNav({ canCreate }) {
+// The main navigation in the top bar: Dashboard, Permits and (for everyone but a guest) Forms.
+// On a wide screen Forms opens a small menu under the button; on a phone the links fold into
+// the menu button and Forms opens its list inline. "+ New permit" is not here any more:
+// it is on the Permits page.
+export default function TopNav({ canForms = false }) {
   const pathname = usePathname() || "/";
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(false); // the phone menu
+  const [formsOpen, setFormsOpen] = useState(false);
   const navRef = useRef(null);
   const buttonRef = useRef(null);
+  const formsBtnRef = useRef(null);
 
-  // Close after every page change.
+  // Close everything after every page change.
   useEffect(() => {
     setOpen(false);
+    setFormsOpen(false);
   }, [pathname]);
 
   // While open: Esc closes (and returns focus to the button); a click elsewhere closes.
   useEffect(() => {
-    if (!open) return undefined;
+    if (!open && !formsOpen) return undefined;
     function onKey(e) {
-      if (e.key === "Escape") {
+      if (e.key !== "Escape") return;
+      if (formsOpen) {
+        setFormsOpen(false);
+        formsBtnRef.current?.focus();
+      } else {
         setOpen(false);
         buttonRef.current?.focus();
       }
     }
     function onDown(e) {
-      if (navRef.current && !navRef.current.contains(e.target)) setOpen(false);
+      if (navRef.current && !navRef.current.contains(e.target)) {
+        setOpen(false);
+        setFormsOpen(false);
+      }
     }
     document.addEventListener("keydown", onKey);
     document.addEventListener("mousedown", onDown);
@@ -34,7 +49,7 @@ export default function TopNav({ canCreate }) {
       document.removeEventListener("keydown", onKey);
       document.removeEventListener("mousedown", onDown);
     };
-  }, [open]);
+  }, [open, formsOpen]);
 
   // The icons only show in the phone menu (CSS hides them on a wide screen).
   const items = [
@@ -43,7 +58,7 @@ export default function TopNav({ canCreate }) {
       href: "/permits",
       label: "Permits",
       icon: "M7 3h8l4 4v14H7zM15 3v4h4M10 12h6M10 16h4",
-      active: pathname === "/permits" || (pathname.startsWith("/permits/") && pathname !== "/permits/new"),
+      active: pathname === "/permits" || pathname.startsWith("/permits/"),
     },
   ];
   const Icon = ({ d }) => (
@@ -51,6 +66,7 @@ export default function TopNav({ canCreate }) {
       <path d={d} />
     </svg>
   );
+  const formsActive = pathname === "/forms" || pathname.startsWith("/forms/");
 
   return (
     <nav className="topnav" aria-label="Main" ref={navRef}>
@@ -78,12 +94,48 @@ export default function TopNav({ canCreate }) {
             </Link>
           </li>
         ))}
-        {canCreate && (
-          <li className="topnav__cta">
-            <Link href="/permits/new" className="btn btn-primary btn-sm" aria-current={pathname === "/permits/new" ? "page" : undefined}>
-              <Icon d="M12 5v14M5 12h14" />
-              <span className="topnav__plus" aria-hidden="true">+</span>New permit
-            </Link>
+        {canForms && (
+          <li className="topnav__item--forms">
+            <button
+              type="button"
+              ref={formsBtnRef}
+              className="topnav__link topnav__link--btn"
+              aria-expanded={formsOpen}
+              aria-haspopup="true"
+              aria-controls="topnav-forms"
+              aria-current={formsActive ? "page" : undefined}
+              onClick={() => setFormsOpen((v) => !v)}
+            >
+              <Icon d="M5 4h14v16H5zM9 9h6M9 13h6M9 17h3" />
+              Forms
+              <svg className="topnav__chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M6 9l6 6 6-6" />
+              </svg>
+            </button>
+            {formsOpen && (
+              <ul id="topnav-forms" className="topnav__sub">
+                {FORM_GROUPS.map((group) => (
+                  <li key={group.key}>
+                    <div className="topnav__subhead">{group.label}</div>
+                    <ul style={{ listStyle: "none", margin: 0, padding: 0 }}>
+                      {group.forms.map((key) => (
+                        <li key={key}>
+                          <Link href={`/forms/${FORMS[key].slug}`} className="topnav__sublink" aria-current={pathname === `/forms/${FORMS[key].slug}` ? "page" : undefined}>
+                            {FORMS[key].title}
+                          </Link>
+                        </li>
+                      ))}
+                    </ul>
+                  </li>
+                ))}
+                <li className="topnav__subsep" aria-hidden="true" />
+                <li>
+                  <Link href="/forms" className="topnav__sublink" aria-current={pathname === "/forms" ? "page" : undefined}>
+                    All forms <span aria-hidden="true">→</span>
+                  </Link>
+                </li>
+              </ul>
+            )}
           </li>
         )}
       </ul>

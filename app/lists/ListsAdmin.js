@@ -66,7 +66,7 @@ export default function ListsAdmin({ lists, values, isRoot = false }) {
   // The Location list is changed by Root only; everyone else sees it but cannot edit it.
   // Locations are stored as text on the permit, so "used by" counts are not tracked for them.
   const locked = current === "location" && !isRoot;
-  const tracksUse = current !== "location";
+  const tracksUse = current !== "location" && meta?.tracksUse !== false;
 
   async function setActive(it, active, { withUndo } = {}) {
     if (pendingId) return;

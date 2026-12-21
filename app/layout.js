@@ -35,7 +35,7 @@ export default async function RootLayout({ children }) {
             </Link>
             {viewer ? (
               <>
-                <TopNav canCreate={viewer.canManagePermits} />
+                <TopNav canForms={viewer.canViewForms} />
                 <UserMenu
                   name={viewer.name}
                   staffId={viewer.staffId}

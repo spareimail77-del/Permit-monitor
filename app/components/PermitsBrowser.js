@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
+import Link from "next/link";
 import PageHeader from "./PageHeader";
 import FilterBar from "./FilterBar";
 import PermitsTable from "./PermitsTable";
@@ -178,11 +179,18 @@ export default function PermitsBrowser({ permits, today, filesOk, canManage, can
         crumbs={[{ label: "Dashboard", href: "/" }, { label: "Permits" }]}
         sub={`${filtered ? `Showing ${view.rows.length} of ${total}` : `${total} permit${total === 1 ? "" : "s"}`} · as of ${fmt(today)} (Oman time)`}
         actions={
-          canExport && view.rows.length > 0 ? (
-            <a href={exportHref} className="btn" title="Downloads the rows shown below, in the Excel log layout">
-              Export to Excel ({view.rows.length})
-            </a>
-          ) : null
+          <>
+            {canManage && (
+              <Link href="/permits/new" className="btn btn-primary">
+                + New permit
+              </Link>
+            )}
+            {canExport && view.rows.length > 0 && (
+              <a href={exportHref} className="btn" title="Downloads the rows shown below, in the Excel log layout">
+                Export to Excel ({view.rows.length})
+              </a>
+            )}
+          </>
         }
       />
 

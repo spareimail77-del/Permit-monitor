@@ -1,0 +1,55 @@
+/* The Forms area and the Forms menu of the top bar. Uses the site's own colour tokens,
+   so light and dark themes both work. */
+
+/* ---- Forms page: tiles ---------------------------------------------------- */
+.fm-group { margin-bottom: var(--sp-6); }
+.fm-group__title { margin: 0 0 var(--sp-3); font-size: 12px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-muted); }
+.fm-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: var(--sp-4); }
+.fm-tile { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-4) var(--sp-5); border: 1px solid var(--rule); border-radius: 14px; background: var(--surface); color: var(--ink); text-decoration: none; transition: border-color var(--ease), transform 150ms ease, box-shadow 150ms ease; }
+.fm-tile:hover { border-color: var(--brand); transform: translateY(-1px); box-shadow: var(--shadow-pop); }
+.fm-tile__title { font-size: var(--fs-lg); font-weight: 700; }
+.fm-tile__blurb { color: var(--ink-muted); font-size: var(--fs-sm); min-height: 2.6em; }
+.fm-tile__foot { display: flex; justify-content: space-between; gap: var(--sp-3); flex-wrap: wrap; margin-top: auto; padding-top: var(--sp-2); font-size: var(--fs-sm); }
+.fm-tile__ref { color: var(--ink-muted); }
+.fm-tile__count { font-weight: 600; }
+
+/* ---- a register ------------------------------------------------------------ */
+.fm-form { margin-bottom: var(--sp-5); }
+.fm-card { border: 1px solid var(--rule); border-radius: 14px; background: var(--surface); }
+.fm-actions { margin-top: var(--sp-4); }
+.fm-toolbar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--sp-3) var(--sp-4); margin-bottom: var(--sp-3); }
+.fm-toolbar__search { flex: 1 1 220px; }
+.fm-toolbar__project { flex: 0 1 280px; min-width: 200px; }
+.fm-export { display: flex; align-items: flex-end; gap: var(--sp-2); margin-left: auto; }
+.fm-export .btn { height: 42px; display: inline-flex; align-items: center; }
+.fm-hint { margin: 0 0 var(--sp-3); text-align: right; }
+.fm-tablecard { border: 1px solid var(--rule); border-radius: 14px; background: var(--surface); }
+.fm-dash { color: var(--ink-muted); }
+.fm-col-actions { white-space: nowrap; text-align: right; }
+.fm-deleted { margin-top: var(--sp-5); color: var(--ink-muted); }
+.fm-deleted summary { cursor: pointer; font-weight: 600; }
+.fm-deleted ul { list-style: none; margin: var(--sp-2) 0 0; padding: 0; }
+.fm-deleted li { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); padding: var(--sp-2) 0; border-top: 1px solid var(--rule); }
+
+/* ---- the Forms menu in the top bar ---------------------------------------- */
+.topnav__item--forms { position: relative; }
+.topnav__link--btn { display: flex; align-items: center; gap: 6px; border: 0; background: none; font: inherit; font-weight: 600; cursor: pointer; }
+.topnav__chev { width: 14px; height: 14px; transition: transform 160ms ease; }
+.topnav__link--btn[aria-expanded="true"] .topnav__chev { transform: rotate(180deg); }
+.topnav__sub { position: absolute; top: calc(100% + 8px); left: 0; z-index: 30; min-width: 280px; margin: 0; padding: var(--sp-2); list-style: none; background: var(--surface); border: 1px solid var(--rule-strong); border-radius: 14px; box-shadow: var(--shadow-pop); }
+.topnav__subhead { padding: var(--sp-2) var(--sp-3) var(--sp-1); font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-muted); }
+.topnav__sublink { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); padding: 10px var(--sp-3); border-radius: 8px; color: var(--ink); font-weight: 500; text-decoration: none; }
+.topnav__sublink:hover, .topnav__sublink:focus-visible { background: var(--surface-2); }
+.topnav__sublink[aria-current="page"] { background: color-mix(in srgb, var(--brand) 16%, transparent); font-weight: 700; }
+.topnav__subsep { height: 1px; margin: var(--sp-1) var(--sp-2); background: var(--rule); }
+
+@media (max-width: 720px) {
+  .topnav__sub { position: static; min-width: 0; padding: 0 0 0 var(--sp-4); border: 0; border-radius: 0; box-shadow: none; background: none; }
+  .topnav__link--btn { width: 100%; }
+  .topnav__link--btn .topnav__chev { margin-left: auto; width: 18px; height: 18px; }
+  .topnav__sublink { min-height: 46px; font-size: var(--fs-md); }
+  .fm-export { margin-left: 0; width: 100%; }
+  .fm-export .pform-field { flex: 1; }
+  .fm-hint { text-align: left; }
+  .fm-toolbar__project { flex: 1 1 100%; }
+}
