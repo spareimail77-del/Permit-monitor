@@ -1,8 +1,21 @@
-# HSE Permits — steps A, A2, A3, B, B2, C, C2, D, E
+# HSE Permits (Permit-monitor)
 
-The new site, built in small steps: a **permit form** that saves into the
-database, a **permit list**, documents in Cloudinary, and (step B) **sign-in by
-Staff ID with roles**. Rebuild plan and system reference: see "SWWS Permit Log Register — System Reference".
+Work-permit register for SWWS Salalah: permit form and list with derived
+Open / Expiring soon / Overdue status, documents in Cloudinary, Staff ID
+sign-in with roles (Root, HSE, Manager, Permit user, temporary Guest),
+dashboard, Excel export, trash, guest links, and Forms registers
+(Projects, Fire extinguishers). Next.js on Vercel, Supabase for data/auth.
+Production: https://swws-permit-monitor.vercel.app/
+
+**Start here:** [docs/PROJECT_REFERENCE.md](docs/PROJECT_REFERENCE.md) is the
+current-state map — architecture, roles, permit rules, database, environment
+variables, and known gaps. Read it before changing code.
+
+Everything below is the step-by-step build history (steps A–E and later
+additions) with the original set-up order and manual test lists. It is kept
+for reference; where it disagrees with the code or the project reference,
+the code wins. Note that later features (Forms registers, image crop) are
+documented in the project reference, not in the steps below.
 
 ## What is in this step
 
