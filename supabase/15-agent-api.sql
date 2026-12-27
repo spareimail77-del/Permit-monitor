@@ -7,7 +7,7 @@ create table if not exists public.agent_audit_log (
   id bigint generated always as identity primary key,
   created_at timestamptz not null default now(),
   action text not null,
-  permit_id uuid,
+  permit_id bigint,
   reference text,
   idempotency_key text unique,
   detail jsonb not null default '{}'::jsonb
