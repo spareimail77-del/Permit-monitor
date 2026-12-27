@@ -28,7 +28,7 @@ Scripts are only `dev`, `build`, `start` (`package.json`).
 | Data access | `lib/db.js` (signed-in user's RLS-bound client), `lib/supabase/server.js`, `lib/supabase/admin.js` (service role, bypasses RLS), `lib/supabase/middleware.js` + `middleware.js` (session, route guards) |
 | Forms registers | `lib/forms/registry.js` (form definitions), `lib/forms/validate.js`, `lib/forms/server.js`, `lib/forms/docxFill.js` (Word export) |
 | Export | `lib/exportMaster.js` + `assets/permit-template.xlsx`; Word template `assets/templates/fire-extinguisher-list.docx` |
-| Database | `supabase/01-*.sql` … `supabase/14-*.sql`, run in order in the Supabase SQL Editor |
+| Database | `supabase/01-*.sql` … `supabase/15-*.sql`, run in order in the Supabase SQL Editor |
 | Styling | `app/globals.css` (monolith, dark default + light theme), `app/components/permits.css`, `app/components/forms.css` |
 
 ## Roles and sign-in
@@ -139,6 +139,7 @@ matching code deploy (04, 08, 11, 12). Warnings:
 `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`,
 `SUPABASE_SERVICE_ROLE_KEY` (secret, server only),
 `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`,
+`AGENT_API_TOKEN` (secret, server only; agent API below),
 optional `SESSION_CACHE_SECRET` (falls back to the service-role key).
 Preview deployments need their own copies or they cannot reach
 Supabase/Cloudinary. Vercel Blob variables exist in the Vercel project but
@@ -162,3 +163,16 @@ template contains hidden dropdown lists with staff names.
 - Known open items from live checks: dashboard "Expiring"/"Total" labels
   confuse (see above), many permits have no attachments, some holder/issuer
   fields are blank, and location spellings on old permits are inconsistent.
+
+## Agent API (added 27 Dec 2026)
+
+`POST /api/agent/permits` lets Misty (Awesh's assistant) add a permit with one
+API call instead of the browser form. Auth: `Authorization: Bearer <AGENT_API_TOKEN>`
+(minimum 32 characters; unset/short token refuses everything). Same validation
+as the form (`lib/permitRules.js`) plus location-list check, 30/hour/IP rate
+limit, an `agent_audit_log` row for every creation (permit is removed if the
+audit insert fails), and `Idempotency-Key` support so a retry returns the
+first permit instead of duplicating. `GET /api/agent/permits` with the token
+is a health check. Requires `supabase/15-agent-api.sql` run first and
+`AGENT_API_TOKEN` set in Vercel (Production). Middleware lets `/api/agent`
+through without a browser session; the route checks the token itself.
