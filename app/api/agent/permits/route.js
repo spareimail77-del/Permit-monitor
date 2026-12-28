@@ -113,5 +113,7 @@ export async function POST(request) {
     return Response.json({ error: "Audit log is not set up yet (run supabase/15-agent-api.sql). Permit was not saved." }, { status: 500 });
   }
 
-  return Response.json({ ok: true, id: data.id, reference: clean.reference });
+  const certs = clean.certificates.filter((c) => String(c.name).toUpperCase() !== "NA");
+  const warnings = certs.length ? [`Certificate ${certs.map((c) => `${c.name} ${c.number}`).join(", ")}: remind the team to give the certificate paper/photo if not received.`] : [];
+  return Response.json({ ok: true, id: data.id, reference: clean.reference, ...(warnings.length ? { warnings } : {}) });
 }

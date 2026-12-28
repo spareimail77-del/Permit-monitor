@@ -55,6 +55,16 @@ export async function PATCH(request, { params }) {
       if (v.fields) return bad("Please fix the marked fields.", 400, { fields: v.fields });
       Object.assign(patch, fill); detail.fill = fill;
     }
+    // Awesh rule 2026-12-28: closing needs ALL fields filled. Empty holder/
+    // issuer/area authority must be filled via fill{}, unless closing as
+    // missing (paper missing). Certificate warning added in response below.
+    if (body.missing !== true) {
+      const merged = { holder: permit.holder, issuer: permit.issuer, area_authority: permit.area_authority, ...patch };
+      const empty = ["holder", "issuer", "area_authority"].filter((k) => !String(merged[k] || "").trim());
+      // area authority may also come via fill
+      if (body.fill?.areaAuthority && empty.includes("area_authority")) { patch.area_authority = String(body.fill.areaAuthority).trim(); empty.splice(empty.indexOf("area_authority"), 1); }
+      if (empty.length) return bad(`Cannot close: fill all fields first (${empty.join(", ")} empty). Send fill:{holder,issuer,areaAuthority} or close with missing:true.`, 400, { fields: Object.fromEntries(empty.map((k) => [k, "Required before closing."])) });
+    }
   } else if (body.action === "cancel") {
     if (permit.status !== "OPEN") return bad("Only an open permit can be canceled.", 409);
     const { errors, clean } = validateStatusInput("CANCELED", body.reason);
@@ -96,5 +106,11 @@ export async function PATCH(request, { params }) {
   if (error) { console.error("Agent permit update failed:", error); return bad("Permit could not be saved.", 500); }
   const auditError = await audit(supabase, `${body.action}_permit`, permit, { ...detail, before, after: { status: data.status } });
   if (auditError) console.error("Agent audit failed after update:", auditError);
-  return Response.json({ ok: true, action: body.action, permit: data, audit: !auditError });
+  const warnings = [];
+  const certs = (data.certificates || []).filter((c) => String(c.name).toUpperCase() !== "NA");
+  if (certs.length && (body.action === "close" || body.action === "edit")) {
+    const { data: certFiles } = await supabase.from("permit_files").select("id").eq("permit_id", permit.id).eq("kind", "certificate").limit(1);
+    if (!certFiles?.length) warnings.push(`Certificate ${certs.map((c) => `${c.name} ${c.number}`).join(", ")} has no copy attached - remind the team to give the certificate paper/photo.`);
+  }
+  return Response.json({ ok: true, action: body.action, permit: data, audit: !auditError, ...(warnings.length ? { warnings } : {}) });
 }
