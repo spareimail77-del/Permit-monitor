@@ -3,6 +3,7 @@ import { validatePermitInput } from "../../../../lib/permitRules";
 import { resolveLocation } from "../../../../lib/locationServer";
 import { agentTokenOk } from "../../../../lib/agentAuth";
 import { allowed, clientIp } from "../../../../lib/rateLimit";
+import { validateLists } from "../../../../lib/agentLists";
 
 // Agent API: lets Misty (Awesh's assistant) add a permit with one API call
 // instead of filling the browser form. Same validation as the form, plus:
@@ -14,7 +15,17 @@ import { allowed, clientIp } from "../../../../lib/rateLimit";
 
 export async function GET(request) {
   if (!agentTokenOk(request)) return Response.json({ error: "Not authorized." }, { status: 401 });
-  return Response.json({ ok: true, service: "agent-permits" });
+  const q = new URL(request.url).searchParams;
+  if (!q.has("list")) return Response.json({ ok: true, service: "agent-permits", version: 2 });
+  // ?list=open|all|expiring  compact rows for tracking checks
+  const supabase = createAdminClient();
+  let query = supabase.from("permits")
+    .select("reference,area,location,permit_type,job_description,applicant,holder,controller,valid_from,valid_to,status,paper_missing")
+    .is("deleted_at", null).order("valid_to").limit(500);
+  if (q.get("list") === "open" || q.get("list") === "expiring") query = query.eq("status", "OPEN");
+  const { data, error } = await query;
+  if (error) return Response.json({ error: "Could not list permits." }, { status: 500 });
+  return Response.json({ ok: true, count: data.length, permits: data });
 }
 
 export async function POST(request) {
@@ -47,6 +58,10 @@ export async function POST(request) {
       .maybeSingle();
     if (prior) return Response.json({ ok: true, id: prior.permit_id, reference: prior.reference, duplicate: true });
   }
+
+  const v = await validateLists(supabase, clean);
+  if (v.error) return Response.json({ error: v.error }, { status: 500 });
+  if (v.fields) return Response.json({ error: "Please fix the marked fields.", fields: v.fields }, { status: 400 });
 
   const loc = await resolveLocation(supabase, body, clean.location);
   if (loc.error) return Response.json({ error: loc.error, fields: { location: loc.error } }, { status: 400 });
